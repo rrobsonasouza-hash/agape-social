@@ -6,6 +6,7 @@ import toast from "react-hot-toast";
 import { useEcc } from "../hooks/useEcc";
 import { EncerramentoEccSection } from "./EncerramentoEccSection";
 import { CentralEdicaoEccSection, type DestinoCentralEcc } from "./CentralEdicaoEccSection";
+import type { MomentoEdicaoEcc } from "../lib/momento-edicao";
 import type { EccComunicacaoFormData, EccDocumentoFormData } from "../schemas/ecc.schema";
 import type { EccPainel, EccComunicacaoStatus, EccDocumentoStatus } from "../types/ecc.types";
 
@@ -14,6 +15,8 @@ type Props = {
   dados: EccPainel;
   onSaved: () => Promise<void>;
   onNavigate: (aba: DestinoCentralEcc) => void;
+  fase: MomentoEdicaoEcc | null;
+  onSelecionarFase: (fase: MomentoEdicaoEcc) => void;
 };
 
 const campo = "w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100";
@@ -31,7 +34,7 @@ function baixarCsv(nome: string, linhas: unknown[][]) {
   const link = document.createElement("a"); link.href = url; link.download = nome; link.click(); URL.revokeObjectURL(url);
 }
 
-export function GestaoEccSection({ encontroId, dados, onSaved, onNavigate }: Props) {
+export function GestaoEccSection({ encontroId, dados, onSaved, onNavigate, fase, onSelecionarFase }: Props) {
   const { criarComunicacao, criarDocumento, enviarDocumento, abrirDocumento, excluirDocumento, atualizarComunicacao, atualizarDocumento } = useEcc();
   const [formulario, setFormulario] = useState<"comunicacao" | "documento" | null>(null);
   const [salvando, setSalvando] = useState(false);
@@ -101,7 +104,7 @@ export function GestaoEccSection({ encontroId, dados, onSaved, onNavigate }: Pro
 
   return <section className="space-y-5">
     {edicao && (
-      <CentralEdicaoEccSection key={edicao.id} edicao={edicao} dados={dados} onNavigate={onNavigate} onSaved={onSaved}
+      <CentralEdicaoEccSection key={edicao.id} edicao={edicao} dados={dados} onNavigate={onNavigate} onSaved={onSaved} visao={fase} onSelecionarFase={onSelecionarFase}
         onFinanceiro={() => {
           encerramentoRef.current?.focus({ preventScroll: true });
           encerramentoRef.current?.scrollIntoView({ block: "start" });
@@ -145,7 +148,7 @@ export function GestaoEccSection({ encontroId, dados, onSaved, onNavigate }: Pro
       </article>
     </div>
 
-    <article className="rounded-2xl border bg-white p-5 shadow-sm print:border-0 print:shadow-none"><div className="flex flex-wrap items-start justify-between gap-4"><div><h2 className="flex items-center gap-2 text-xl font-black"><BarChart3 size={20} />Relatórios da edição</h2><p className="text-sm text-slate-500">Exporte dados operacionais ou imprima o resumo gerencial.</p></div><div className="flex flex-wrap gap-2 print:hidden"><button onClick={exportarCasais} className="inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-sm font-black"><FileDown size={16} />Casais CSV</button><button onClick={exportarOperacao} className="inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-sm font-black"><FileDown size={16} />Operação CSV</button><button onClick={() => window.print()} className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-sm font-black text-white"><Printer size={16} />Imprimir resumo</button></div></div>
+    <article id="relatorios-ecc" tabIndex={-1} className="scroll-mt-24 rounded-2xl border bg-white p-5 shadow-sm print:border-0 print:shadow-none"><div className="flex flex-wrap items-start justify-between gap-4"><div><h2 className="flex items-center gap-2 text-xl font-black"><BarChart3 size={20} />Relatórios da edição</h2><p className="text-sm text-slate-500">Exporte dados operacionais ou imprima o resumo gerencial.</p></div><div className="flex flex-wrap gap-2 print:hidden"><button onClick={exportarCasais} className="inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-sm font-black"><FileDown size={16} />Casais CSV</button><button onClick={exportarOperacao} className="inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-sm font-black"><FileDown size={16} />Operação CSV</button><button onClick={() => window.print()} className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-sm font-black text-white"><Printer size={16} />Imprimir resumo</button></div></div>
       <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-5"><div className="rounded-xl bg-slate-50 p-4"><p className="text-xs font-black uppercase text-slate-500">Casais na edição</p><strong className="text-2xl">{participacoes.length}</strong></div><div className="rounded-xl bg-slate-50 p-4"><p className="text-xs font-black uppercase text-slate-500">Credenciados</p><strong className="text-2xl">{credenciamentos.filter((item) => item.status === "CREDENCIADO").length}</strong></div><div className="rounded-xl bg-slate-50 p-4"><p className="text-xs font-black uppercase text-slate-500">Equipe mobilizada</p><strong className="text-2xl">{equipe.length}</strong></div><div className="rounded-xl bg-slate-50 p-4"><p className="text-xs font-black uppercase text-slate-500">Cronograma</p><strong className="text-2xl">{agenda.length}</strong></div><div className="rounded-xl bg-slate-50 p-4"><p className="text-xs font-black uppercase text-slate-500">Visitas realizadas</p><strong className="text-2xl">{visitas.filter((item) => item.status === "REALIZADA").length}/{visitas.length}</strong></div></div>
     </article>
   </section>;

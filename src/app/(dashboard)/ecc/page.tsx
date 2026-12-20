@@ -3,9 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
-  CalendarDays, ClipboardCheck, Clock3, HeartHandshake, House, ListTodo,
-  MapPin, Plus, RefreshCw, Search, Users, BarChart3, BadgeCheck, ShoppingCart, Palette, Copy, Settings2, LockOpen, QrCode,
-  Smartphone, Utensils,
+  ArrowLeft, CalendarDays, HeartHandshake, ListTodo, MapPin, Plus, RefreshCw, Search, Users, Copy, Settings2, LockOpen,
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { MapaEcc, type PontoCasalEcc } from "@/components/maps/MapaEcc";
@@ -26,7 +24,7 @@ import { calcularDistanciaKm } from "@/lib/geo/distance";
 import { maskTelefone } from "@/lib/formatters/masks";
 import { EnderecoService } from "@/modules/enderecos/services/endereco.service";
 import { useEcc } from "@/modules/ecc/hooks/useEcc";
-import { selecionarEdicaoInicial } from "@/modules/ecc/lib/momento-edicao";
+import { selecionarEdicaoInicial, type MomentoEdicaoEcc } from "@/modules/ecc/lib/momento-edicao";
 import { areasDaEdicao, chaveDaEquipe } from "@/modules/ecc/lib/planejamento";
 import type {
   EccCasalFormData, EccEncontroFormData, EccEquipeFormData, EccProgramacaoFormData,
@@ -93,6 +91,7 @@ export default function EccPage() {
   const [aba, setAba] = useState<AbaEcc>("gestao");
   const [formulario, setFormulario] = useState<"encontro" | "casal" | "equipe" | "programacao" | "tarefa" | "voluntario" | null>(null);
   const [encontroId, setEncontroId] = useState("");
+  const [faseSelecionada, setFaseSelecionada] = useState<{ encontroId: string; fase: MomentoEdicaoEcc } | null>(null);
   const [encontro, setEncontro] = useState(encontroInicial);
   const [encontroEmEdicao, setEncontroEmEdicao] = useState("");
   const [configuracaoDuplicada, setConfiguracaoDuplicada] = useState(false);
@@ -273,7 +272,6 @@ export default function EccPage() {
   return <main className="mx-auto w-full min-w-0 max-w-7xl space-y-6">
     <PageHeader title="ECC" description="Organize casais, equipes, cronograma e tarefas do Encontro de Casais com Cristo." actions={
       <div className="flex flex-wrap gap-2">
-        {edicao && <button type="button" onClick={() => abrirAba("modo_encontro")} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-blue-700 px-4 py-2.5 text-sm font-bold text-white hover:bg-blue-800"><Smartphone size={17} aria-hidden="true" />Modo Encontro</button>}
         <button type="button" onClick={() => void carregar()} className="inline-flex items-center gap-2 rounded-xl border bg-white px-4 py-3 text-sm font-bold"><RefreshCw size={17} />Atualizar</button>
       </div>
     } />
@@ -291,9 +289,8 @@ export default function EccPage() {
       <Metrica icon={ListTodo} titulo="Pendências" valor={tarefasPendentes.length} apoio="Tarefas a concluir" />
     </section>
 
-    <nav className="grid max-w-full grid-cols-2 gap-2 rounded-2xl border bg-white p-2 shadow-sm sm:grid-cols-3 lg:grid-cols-5 2xl:grid-cols-12">{[
-      ["secretaria", "Secretaria", Users], ["visitas", "Visitas", House], ["mapa", "Mapa e distâncias", MapPin], ["cronograma", "Cronograma", Clock3], ["tarefas", "Tarefas", ClipboardCheck], ["equipes", "Equipes", HeartHandshake], ["credenciamento", "Credenciamento", BadgeCheck], ["qr", "QR Check-in", QrCode], ["circulos", "Círculos e cuidados", Palette], ["refeicoes", "Refeições", Utensils], ["arrecadacao", "Compras e doações", ShoppingCart], ["gestao", "Gestão e relatórios", BarChart3], ["pos_encontro", "Pós-encontro", HeartHandshake],
-    ].filter(([valor]) => (valor !== "visitas" || dados.podeGerenciarVisitas) && (valor !== "pos_encontro" || dados.podeGerenciarPosEncontro)).map(([valor, nome, Icon]) => <button key={String(valor)} onClick={() => { setAba(valor as typeof aba); setFormulario(null); setCasalEmEdicao(""); }} className={`inline-flex min-w-0 items-center justify-center gap-2 rounded-xl px-3 py-3 text-center text-sm font-black leading-tight ${aba === valor ? "bg-blue-600 text-white" : "text-slate-600 hover:bg-slate-50"}`}><Icon className="shrink-0" size={17} /><span className="min-w-0">{String(nome)}</span></button>)}</nav>
+    {aba !== "gestao" && <button type="button" onClick={() => abrirAba("gestao")} className="inline-flex min-h-11 items-center gap-2 rounded-xl border bg-white px-3 text-sm font-bold text-blue-700"><ArrowLeft size={17} aria-hidden="true" />Voltar à Central da edição</button>}
+    {!carregando && !edicao && aba === "gestao" && <button type="button" onClick={() => abrirAba("secretaria")} className="inline-flex min-h-11 items-center gap-2 rounded-xl border bg-white px-3 text-sm font-bold text-blue-700"><Users size={17} aria-hidden="true" />Secretaria</button>}
 
     {aba === "secretaria" && participacoes.length > 0 && <section className="rounded-2xl border bg-white p-4 shadow-sm"><p className="text-sm font-black text-slate-900">Papel do casal nesta edição</p><p className="mt-1 text-xs text-slate-500">O casal possui um único papel por edição: participa do encontro ou trabalha nele. O histórico dos demais encontros é preservado.</p><div className="mt-3 grid gap-2 md:grid-cols-2">{participacoes.map((item) => { const registro = dados.casais.find((casalItem) => casalItem.id === item.casalId); const servico = papeisServico.includes(item.classificacao); const vinculoIncompleto = servico && registro && (!registro.voluntarioUmId || !registro.voluntarioDoisId); return <div key={item.id} className={`rounded-xl p-3 ${servico ? "bg-amber-50" : "bg-blue-50/60"}`}><div className="flex flex-wrap items-center justify-between gap-2"><div><strong className="text-sm">{item.casalNome}</strong><p className={`mt-1 text-xs font-bold ${servico ? "text-amber-800" : "text-blue-700"}`}>{servico ? "Trabalha no encontro" : "Participa do encontro"}{vinculoIncompleto ? " · cadastro de voluntários pendente" : ""}</p></div><div className="flex gap-2"><select value={item.classificacao} onChange={(e) => void executar(`classificacao-${item.id}`, () => atualizarParticipacao(item.id, { situacao: item.situacao, classificacao: e.target.value as EccClassificacaoParticipacao, observacoes: item.observacoes }), "Papel do casal atualizado nesta edição.")} className="rounded-lg border bg-white px-2 py-2 text-xs font-bold"><optgroup label="Participará do encontro">{papeisParticipantes.map((valor) => <option key={valor} value={valor}>{classificacaoParticipacao[valor]}</option>)}</optgroup><optgroup label="Trabalhará no encontro">{papeisServico.map((valor) => <option key={valor} value={valor}>{classificacaoParticipacao[valor]}</option>)}</optgroup></select><button type="button" onClick={() => editarCasal(item.casalId)} className="rounded-lg border bg-white px-3 py-2 text-xs font-bold text-blue-700">Cadastro</button></div></div></div>; })}</div></section>}
 
@@ -354,7 +351,8 @@ export default function EccPage() {
     {!carregando && edicao && aba === "circulos" && <CirculosEccSection encontroId={encontroId} encontroNome={`${edicao.numero}º ECC · ${edicao.nome}`} participacoes={participacoes} credenciamentos={dados.credenciamentos} onSaved={carregar} />}
     {!carregando && edicao && aba === "refeicoes" && <RefeicoesEccSection encontroId={encontroId} dataInicio={edicao.dataInicio} dataFim={edicao.dataFim} refeicoes={dados.refeicoes.filter((item) => item.encontroId === encontroId)} participacoes={participacoes} equipes={equipes} credenciamentos={dados.credenciamentos} onSaved={carregar} />}
     {!carregando && edicao && aba === "arrecadacao" && <ArrecadacaoEccSection encontroId={encontroId} arrecadacoes={dados.arrecadacoes.filter((item) => item.encontroId === encontroId)} necessidades={dados.necessidades.filter((item) => item.encontroId === encontroId)} casaisDoadores={dados.casaisDoadores} onSaved={carregar} />}
-    {edicao && aba === "gestao" && <GestaoEccSection encontroId={encontroId} dados={dados} onSaved={carregar} onNavigate={abrirAba} />}
+    {edicao && aba === "gestao" && <GestaoEccSection encontroId={encontroId} dados={dados} onSaved={carregar} onNavigate={abrirAba}
+      fase={faseSelecionada?.encontroId === encontroId ? faseSelecionada.fase : null} onSelecionarFase={(fase) => setFaseSelecionada({ encontroId, fase })} />}
     {!carregando && edicao && aba === "pos_encontro" && dados.podeGerenciarPosEncontro && <PosEncontroEccSection encontroId={encontroId} participacoes={participacoes} casais={dados.casais} registros={dados.posEncontro} onSaved={carregar} onCadastrarVoluntario={abrirCadastroVoluntario} />}
     {carregando ? <div className="rounded-2xl bg-white p-12 text-center text-slate-500">Carregando operação do ECC...</div> : !edicao ? <div className="rounded-2xl border bg-white p-12 text-center text-slate-500">Cadastre uma edição para começar.</div> : <>
       {aba === "secretaria" && <section className="rounded-2xl border bg-white p-5 shadow-sm">
