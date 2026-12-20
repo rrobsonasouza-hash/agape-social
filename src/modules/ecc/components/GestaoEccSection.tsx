@@ -101,7 +101,7 @@ export function GestaoEccSection({ encontroId, dados, onSaved, onNavigate }: Pro
 
   return <section className="space-y-5">
     {edicao && (
-      <CentralEdicaoEccSection key={edicao.id} edicao={edicao} dados={dados} onNavigate={onNavigate}
+      <CentralEdicaoEccSection key={edicao.id} edicao={edicao} dados={dados} onNavigate={onNavigate} onSaved={onSaved}
         onFinanceiro={() => {
           encerramentoRef.current?.focus({ preventScroll: true });
           encerramentoRef.current?.scrollIntoView({ block: "start" });
@@ -121,7 +121,7 @@ export function GestaoEccSection({ encontroId, dados, onSaved, onNavigate }: Pro
     </article>}
 
     <div ref={encerramentoRef} tabIndex={-1} aria-label="Encerramento financeiro" className="scroll-mt-8 rounded-2xl focus-visible:outline-2 focus-visible:outline-blue-600">
-      <EncerramentoEccSection encontroId={encontroId} dados={dados} onSaved={onSaved} />
+      <EncerramentoEccSection key={encontroId} encontroId={encontroId} dados={dados} onSaved={onSaved} />
     </div>
 
     <div className="grid gap-5 xl:grid-cols-2">

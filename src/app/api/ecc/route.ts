@@ -26,14 +26,19 @@ import {
   eccArrecadacaoSchema,
   eccNecessidadeSchema,
   eccDespesaSchema,
+  eccAreaEdicaoSchema,
+  eccItemOrcamentoSchema,
   eccRefeicaoSchema,
   eccEncerramentoSchema,
   eccPosEncontroSchema,
 } from "@/modules/ecc/schemas/ecc.schema";
 import { voluntarioAtuaNoEcc } from "@/modules/ecc/server/sincronizar-casal-voluntario";
+import { areasModelo } from "@/modules/ecc/lib/planejamento";
 
 const PERFIS_ESCRITA = ["admin_plataforma", "admin_paroquia", "coordenador", "operador"];
 const PERFIS_LEITURA = [...PERFIS_ESCRITA, "voluntario", "leitor"];
+const PERFIS_PLANEJAMENTO = ["admin_plataforma", "admin_paroquia", "coordenador"];
+const estruturaIndisponivel = (codigo?: string) => ["42P01", "PGRST205"].includes(codigo ?? "");
 
 async function contexto(request: NextRequest, escrita = false) {
   const usuario = await exigirUsuarioAtivo(request);
@@ -54,6 +59,12 @@ function erro(error: unknown) {
       { erro: error.issues[0]?.message ?? "Dados inválidos." },
       { status: 400 },
     );
+  if (typeof error === "object" && error !== null && "code" in error && error.code === "23514" && "message" in error && typeof error.message === "string") {
+    return NextResponse.json({ erro: error.message }, { status: 422 });
+  }
+  if (typeof error === "object" && error !== null && "code" in error && error.code === "23503") {
+    return NextResponse.json({ erro: "Confira se os registros vinculados pertencem à mesma edição e paróquia." }, { status: 422 });
+  }
   const mensagem = error instanceof Error ? error.message : "Erro interno.";
   const status =
     mensagem === "UNAUTHENTICATED"
@@ -102,6 +113,13 @@ export async function GET(request: NextRequest) {
     if (equipePresencas.error && !["42P01", "PGRST205"].includes(equipePresencas.error.code ?? "")) throw equipePresencas.error;
     const posEncontro = await supabase.from("ecc_pos_encontro").select("*").eq("paroquia_id", paroquiaId).order("updated_at", { ascending: false });
     if (posEncontro.error && !["42P01", "PGRST205"].includes(posEncontro.error.code ?? "")) throw posEncontro.error;
+    const [areas, orcamento] = await Promise.all([
+      supabase.from("ecc_areas_edicao").select("*").eq("paroquia_id", paroquiaId).order("nome"),
+      supabase.from("ecc_orcamento_itens").select("*").eq("paroquia_id", paroquiaId).order("categoria"),
+    ]);
+    for (const consulta of [areas, orcamento]) {
+      if (consulta.error && !estruturaIndisponivel(consulta.error.code)) throw consulta.error;
+    }
 
     const nomesVoluntarios = new Map(
       (voluntarios.data ?? []).map((item) => [
@@ -239,6 +257,14 @@ export async function GET(request: NextRequest) {
       despesas: (despesas.data ?? []).map((item) => ({
         id: item.id, encontroId: item.encontro_id, descricao: item.descricao, fornecedor: item.fornecedor ?? "",
         valor: Number(item.valor), data: item.data, status: item.status, observacoes: item.observacoes ?? "", criadoEm: item.created_at,
+        orcamentoId: item.orcamento_id ?? "", aprovadoEm: item.aprovado_em ?? "",
+      })),
+      areasEdicao: (areas.data ?? []).map((item) => ({
+        encontroId: item.encontro_id, chave: item.chave, nome: item.nome, momento: item.momento,
+        casalId: item.casal_id ?? "", voluntarioId: item.voluntario_id ?? "", responsavelNome: nomesVoluntarios.get(item.voluntario_id) ?? "", prazo: item.prazo ?? "", ativa: item.ativa,
+      })),
+      itensOrcamento: (orcamento.data ?? []).map((item) => ({
+        id: item.id, encontroId: item.encontro_id, areaChave: item.area_chave, categoria: item.categoria, valorAprovado: Number(item.valor_aprovado),
       })),
       refeicoes: (refeicoes.data ?? []).map((item) => ({
         id: item.id, encontroId: item.encontro_id, tipo: item.tipo, titulo: item.titulo,
@@ -282,6 +308,8 @@ export async function GET(request: NextRequest) {
       },
       podeGerenciarVisitas: PERFIS_ESCRITA.includes(usuario.role),
       podeGerenciarPosEncontro: PERFIS_ESCRITA.includes(usuario.role),
+      podeGerenciarPlanejamento: PERFIS_PLANEJAMENTO.includes(usuario.role),
+      planejamentoDisponivel: !areas.error && !orcamento.error,
     });
   } catch (error) {
     return erro(error);
@@ -295,13 +323,26 @@ async function validarEncontro(
 ) {
   const encontro = await supabase
     .from("ecc_encontros")
-    .select("id,data_inicio,data_fim")
+    .select("id,data_inicio,data_fim,status")
     .eq("id", encontroId)
     .eq("paroquia_id", paroquiaId)
     .maybeSingle();
   if (encontro.error || !encontro.data)
     throw encontro.error ?? new Error("Encontro não encontrado nesta paróquia.");
   return encontro.data;
+}
+
+async function validarVoluntariosAtivosEcc(
+  supabase: Awaited<ReturnType<typeof resolverParoquiaDaRequisicao>>["supabase"],
+  paroquiaId: string,
+  ids: string[],
+) {
+  const { data, error } = await supabase.from("voluntarios").select("id,dados").eq("paroquia_id", paroquiaId).in("id", ids);
+  if (error) throw error;
+  return data.length === ids.length && data.every((item) => {
+    const dados = item.dados as Record<string, unknown>;
+    return voluntarioAtuaNoEcc(dados) && String(dados.status ?? "ATIVO") === "ATIVO";
+  });
 }
 
 function statusArrecadacao(dados: ReturnType<typeof eccArrecadacaoSchema.parse>) {
@@ -316,6 +357,53 @@ export async function POST(request: NextRequest) {
   try {
     const { supabase, paroquiaId, usuario } = await contexto(request, true);
     const entrada = (await request.json()) as { tipo?: string; dados?: unknown };
+    if (entrada.tipo === "area_edicao" || entrada.tipo === "item_orcamento") {
+      if (!PERFIS_PLANEJAMENTO.includes(usuario.role)) throw new Error("FORBIDDEN");
+      if (entrada.tipo === "area_edicao") {
+        const dados = eccAreaEdicaoSchema.parse(entrada.dados);
+        const encontro = await validarEncontro(supabase, paroquiaId, dados.encontroId);
+        if (encontro.status === "ENCERRADO") return NextResponse.json({ erro: "Reabra a edição antes de configurar as equipes." }, { status: 409 });
+        if (dados.casalId) {
+          const casal = await supabase.from("ecc_casais").select("voluntario_um_id,voluntario_dois_id").eq("id", dados.casalId).eq("paroquia_id", paroquiaId).maybeSingle();
+          if (casal.error) throw casal.error;
+          const ids = [...new Set([casal.data?.voluntario_um_id, casal.data?.voluntario_dois_id].filter((id): id is string => Boolean(id)))];
+          if (ids.length !== 2 || !await validarVoluntariosAtivosEcc(supabase, paroquiaId, ids)) {
+            return NextResponse.json({ erro: "Vincule os dois cônjuges a voluntários ativos do ECC desta paróquia." }, { status: 400 });
+          }
+        }
+        if (dados.voluntarioId && !await validarVoluntariosAtivosEcc(supabase, paroquiaId, [dados.voluntarioId])) {
+          return NextResponse.json({ erro: "Selecione um voluntário ativo do ECC desta paróquia." }, { status: 400 });
+        }
+        const { data, error } = await supabase.from("ecc_areas_edicao").upsert({
+          paroquia_id: paroquiaId, encontro_id: dados.encontroId, chave: dados.chave, nome: dados.nome,
+          momento: dados.momento, casal_id: dados.casalId || null, voluntario_id: dados.voluntarioId || null, prazo: dados.prazo || null, ativa: dados.ativa,
+        }, { onConflict: "encontro_id,paroquia_id,chave" }).select("id").single();
+        if (error) throw error;
+        return NextResponse.json({ id: data.id });
+      }
+
+      const dados = eccItemOrcamentoSchema.parse(entrada.dados);
+      const encontro = await validarEncontro(supabase, paroquiaId, dados.encontroId);
+      if (encontro.status === "ENCERRADO") return NextResponse.json({ erro: "Reabra a edição antes de alterar o orçamento." }, { status: 409 });
+      const valores = { valor_aprovado: dados.valorAprovado, atualizado_por: usuario.uid, atualizado_em: new Date().toISOString() };
+      if (dados.id) {
+        const { data, error } = await supabase.from("ecc_orcamento_itens").update(valores)
+          .eq("id", dados.id).eq("paroquia_id", paroquiaId).eq("encontro_id", dados.encontroId).select("id").maybeSingle();
+        if (error) throw error;
+        if (!data) return NextResponse.json({ erro: "Linha de orçamento não encontrada nesta edição." }, { status: 404 });
+        return NextResponse.json({ id: data.id });
+      }
+      const area = await supabase.from("ecc_areas_edicao").select("ativa").eq("encontro_id", dados.encontroId).eq("paroquia_id", paroquiaId).eq("chave", dados.areaChave).maybeSingle();
+      if (area.error) throw area.error;
+      if (!(area.data?.ativa ?? areasModelo.some((item) => item.chave === dados.areaChave))) {
+        return NextResponse.json({ erro: "Selecione uma área ativa da edição." }, { status: 400 });
+      }
+      const { data, error } = await supabase.from("ecc_orcamento_itens").insert({
+        ...valores, encontro_id: dados.encontroId, paroquia_id: paroquiaId, area_chave: dados.areaChave, categoria: dados.categoria,
+      }).select("id").single();
+      if (error) throw error;
+      return NextResponse.json({ id: data.id }, { status: 201 });
+    }
     if (entrada.tipo === "encontro") {
       const dados = eccEncontroSchema.parse(entrada.dados);
       const { data, error } = await supabase.from("ecc_encontros").insert({
@@ -495,11 +583,15 @@ export async function POST(request: NextRequest) {
     }
     if (entrada.tipo === "despesa") {
       const dados = eccDespesaSchema.parse(entrada.dados);
-      await validarEncontro(supabase, paroquiaId, dados.encontroId);
+      const encontro = await validarEncontro(supabase, paroquiaId, dados.encontroId);
+      if (encontro.status === "ENCERRADO") return NextResponse.json({ erro: "Reabra a edição antes de registrar despesas." }, { status: 409 });
+      if (dados.status === "APROVADA" || (dados.orcamentoId && dados.status !== "PENDENTE")) {
+        return NextResponse.json({ erro: "Registre a solicitação como pendente antes de aprová-la." }, { status: 400 });
+      }
       const { data, error } = await supabase.from("ecc_despesas").insert({
         paroquia_id: paroquiaId, encontro_id: dados.encontroId, descricao: dados.descricao,
         fornecedor: dados.fornecedor, valor: dados.valor, data: dados.data, status: dados.status,
-        observacoes: dados.observacoes, criado_por: usuario.uid,
+        observacoes: dados.observacoes, criado_por: usuario.uid, ...(dados.orcamentoId ? { orcamento_id: dados.orcamentoId } : {}),
       }).select("id").single();
       if (error) throw error;
       return NextResponse.json({ id: data.id }, { status: 201 });
@@ -562,8 +654,7 @@ export async function POST(request: NextRequest) {
       const dados = eccEquipeSchema.parse(entrada.dados);
       const encontro = await validarEncontro(supabase, paroquiaId, dados.encontroId);
       if (dados.dataEscala && (dados.dataEscala < encontro.data_inicio || dados.dataEscala > encontro.data_fim)) throw new Error("O dia da escala precisa estar dentro do período do encontro.");
-      const voluntario = await supabase.from("voluntarios").select("id").eq("id", dados.voluntarioId).eq("paroquia_id", paroquiaId).maybeSingle();
-      if (voluntario.error || !voluntario.data) throw voluntario.error ?? new Error("Voluntário não encontrado nesta paróquia.");
+      if (!await validarVoluntariosAtivosEcc(supabase, paroquiaId, [dados.voluntarioId])) return NextResponse.json({ erro: "Selecione um voluntário ativo do ECC desta paróquia." }, { status: 400 });
       const { data, error } = await supabase.from("ecc_equipes").insert({
         paroquia_id: paroquiaId, encontro_id: dados.encontroId, voluntario_id: dados.voluntarioId,
         equipe: dados.equipe, funcao: dados.funcao, coordenador: dados.coordenador,
@@ -666,6 +757,11 @@ export async function PATCH(request: NextRequest) {
       const dados = eccEquipeSchema.parse(entrada.dados);
       const encontro = await validarEncontro(supabase, paroquiaId, dados.encontroId);
       if (dados.dataEscala && (dados.dataEscala < encontro.data_inicio || dados.dataEscala > encontro.data_fim)) throw new Error("O dia da escala precisa estar dentro do período do encontro.");
+      const equipeAtual = await supabase.from("ecc_equipes").select("voluntario_id,encontro_id").eq("id", entrada.id).eq("paroquia_id", paroquiaId).maybeSingle();
+      if (equipeAtual.error) throw equipeAtual.error;
+      if (!equipeAtual.data) return NextResponse.json({ erro: "Escala não encontrada." }, { status: 404 });
+      if ((equipeAtual.data.voluntario_id !== dados.voluntarioId || equipeAtual.data.encontro_id !== dados.encontroId)
+        && !await validarVoluntariosAtivosEcc(supabase, paroquiaId, [dados.voluntarioId])) return NextResponse.json({ erro: "Selecione um voluntário ativo do ECC desta paróquia." }, { status: 400 });
       tabela = "ecc_equipes";
       alteracoes = { encontro_id: dados.encontroId, voluntario_id: dados.voluntarioId, equipe: dados.equipe, funcao: dados.funcao,
         coordenador: dados.coordenador, status: dados.status, data_escala: dados.dataEscala || null,
@@ -775,12 +871,32 @@ export async function PATCH(request: NextRequest) {
       };
     } else if (entrada.tipo === "despesa") {
       const dados = eccDespesaSchema.parse(entrada.dados);
-      await validarEncontro(supabase, paroquiaId, dados.encontroId);
-      tabela = "ecc_despesas";
-      alteracoes = {
-        encontro_id: dados.encontroId, descricao: dados.descricao, fornecedor: dados.fornecedor,
-        valor: dados.valor, data: dados.data, status: dados.status, observacoes: dados.observacoes,
-      };
+      const encontro = await validarEncontro(supabase, paroquiaId, dados.encontroId);
+      if (encontro.status === "ENCERRADO") return NextResponse.json({ erro: "Reabra a edição antes de ajustar despesas." }, { status: 409 });
+      const atual = await supabase.from("ecc_despesas").select("*").eq("id", entrada.id).eq("paroquia_id", paroquiaId)
+        .eq("encontro_id", dados.encontroId).maybeSingle();
+      if (atual.error) throw atual.error;
+      if (!atual.data) return NextResponse.json({ erro: "Despesa não encontrada nesta edição." }, { status: 404 });
+      const orcamentoId = dados.orcamentoId || atual.data.orcamento_id || null;
+      const vinculado = Boolean(orcamentoId || atual.data.orcamento_id);
+      const pagavaOuReservava = ["PAGA", "APROVADA"].includes(atual.data.status) || ["PAGA", "APROVADA"].includes(dados.status);
+      if ((dados.status === "APROVADA" || (vinculado && pagavaOuReservava)) && !PERFIS_PLANEJAMENTO.includes(usuario.role)) throw new Error("FORBIDDEN");
+      if (atual.data.status === "CANCELADA" && dados.status !== "CANCELADA") return NextResponse.json({ erro: "A despesa cancelada permanece no histórico." }, { status: 409 });
+      if (vinculado && ["PAGA", "APROVADA"].includes(atual.data.status) && Number(atual.data.valor) !== dados.valor) {
+        return NextResponse.json({ erro: "Mantenha o valor aprovado. Para corrigir, cancele e registre uma nova solicitação." }, { status: 409 });
+      }
+      const aprovando = dados.status === "APROVADA" && atual.data.status !== "APROVADA";
+      if (aprovando && atual.data.status !== "PENDENTE") return NextResponse.json({ erro: "A aprovação precisa partir de uma solicitação pendente." }, { status: 409 });
+      const { data, error } = await supabase.from("ecc_despesas").update({
+        descricao: dados.descricao, fornecedor: dados.fornecedor, valor: dados.valor,
+        data: dados.data, status: dados.status, observacoes: dados.observacoes, updated_at: new Date().toISOString(),
+        ...(orcamentoId ? { orcamento_id: orcamentoId } : {}),
+        ...(aprovando ? { aprovado_por: usuario.uid, aprovado_em: new Date().toISOString() } : {}),
+      }).eq("id", entrada.id).eq("paroquia_id", paroquiaId).eq("encontro_id", dados.encontroId)
+        .eq("updated_at", atual.data.updated_at).select("id").maybeSingle();
+      if (error) throw error;
+      if (!data) return NextResponse.json({ erro: "A despesa mudou. Atualize a edição e tente novamente." }, { status: 409 });
+      return NextResponse.json({ id: data.id });
     } else if (entrada.tipo === "refeicao") {
       const dados = eccRefeicaoSchema.parse(entrada.dados);
       const encontro = await validarEncontro(supabase, paroquiaId, dados.encontroId);

@@ -54,6 +54,8 @@ export function useEcc() {
     criarNecessidade: useCallback((dados: EccNecessidadeFormData) => service.criarNecessidade(dados), []),
     atualizarNecessidade: useCallback((id: string, dados: EccNecessidadeFormData) => service.atualizarNecessidade(id, dados), []),
     criarDespesa: useCallback((dados: EccDespesaFormData) => service.criarDespesa(dados), []),
+    salvarAreaEdicao: useCallback((dados: Parameters<EccService["salvarAreaEdicao"]>[0]) => service.salvarAreaEdicao(dados), []),
+    salvarItemOrcamento: useCallback((dados: Parameters<EccService["salvarItemOrcamento"]>[0]) => service.salvarItemOrcamento(dados), []),
     atualizarDespesa: useCallback((id: string, dados: EccDespesaFormData) => service.atualizarDespesa(id, dados), []),
     criarRefeicao: useCallback((dados: EccRefeicaoFormData) => service.criarRefeicao(dados), []),
     atualizarRefeicao: useCallback((id: string, dados: EccRefeicaoFormData) => service.atualizarRefeicao(id, dados), []),

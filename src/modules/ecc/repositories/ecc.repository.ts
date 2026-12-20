@@ -17,10 +17,13 @@ import type {
   EccArrecadacaoFormData,
   EccNecessidadeFormData,
   EccDespesaFormData,
+  eccAreaEdicaoSchema,
+  eccItemOrcamentoSchema,
   EccRefeicaoFormData,
   EccPosEncontroFormData,
 } from "../schemas/ecc.schema";
 import type { EccComunicacaoStatus, EccDocumentoStatus, EccPainel, EccProgramacaoStatus, EccTarefaStatus } from "../types/ecc.types";
+import type { z } from "zod";
 
 async function requisicao<T>(init?: RequestInit): Promise<T> {
   const token = await obterTokenAcesso();
@@ -88,6 +91,8 @@ export class EccRepository {
   criarNecessidade(dados: EccNecessidadeFormData) { return requisicao<{ id: string }>({ method: "POST", body: JSON.stringify({ tipo: "necessidade", dados }) }); }
   atualizarNecessidade(id: string, dados: EccNecessidadeFormData) { return requisicao<{ id: string }>({ method: "PATCH", body: JSON.stringify({ tipo: "necessidade", id, dados }) }); }
   criarDespesa(dados: EccDespesaFormData) { return requisicao<{ id: string }>({ method: "POST", body: JSON.stringify({ tipo: "despesa", dados }) }); }
+  salvarAreaEdicao(dados: z.output<typeof eccAreaEdicaoSchema>) { return requisicao<{ id: string }>({ method: "POST", body: JSON.stringify({ tipo: "area_edicao", dados }) }); }
+  salvarItemOrcamento(dados: z.output<typeof eccItemOrcamentoSchema>) { return requisicao<{ id: string }>({ method: "POST", body: JSON.stringify({ tipo: "item_orcamento", dados }) }); }
   atualizarDespesa(id: string, dados: EccDespesaFormData) { return requisicao<{ id: string }>({ method: "PATCH", body: JSON.stringify({ tipo: "despesa", id, dados }) }); }
   criarRefeicao(dados: EccRefeicaoFormData) { return requisicao<{ id: string }>({ method: "POST", body: JSON.stringify({ tipo: "refeicao", dados }) }); }
   atualizarRefeicao(id: string, dados: EccRefeicaoFormData) { return requisicao<{ id: string }>({ method: "PATCH", body: JSON.stringify({ tipo: "refeicao", id, dados }) }); }

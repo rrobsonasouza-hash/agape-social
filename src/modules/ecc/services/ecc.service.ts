@@ -17,6 +17,8 @@ import {
   eccArrecadacaoSchema,
   eccNecessidadeSchema,
   eccDespesaSchema,
+  eccAreaEdicaoSchema,
+  eccItemOrcamentoSchema,
   eccRefeicaoSchema,
   eccEncerramentoSchema,
   eccPosEncontroSchema,
@@ -71,6 +73,8 @@ export class EccService {
   criarNecessidade(dados: EccNecessidadeFormData) { return this.repository.criarNecessidade(eccNecessidadeSchema.parse(dados)); }
   atualizarNecessidade(id: string, dados: EccNecessidadeFormData) { return this.repository.atualizarNecessidade(id, eccNecessidadeSchema.parse(dados)); }
   criarDespesa(dados: EccDespesaFormData) { return this.repository.criarDespesa(eccDespesaSchema.parse(dados)); }
+  salvarAreaEdicao(dados: Parameters<EccRepository["salvarAreaEdicao"]>[0]) { return this.repository.salvarAreaEdicao(eccAreaEdicaoSchema.parse(dados)); }
+  salvarItemOrcamento(dados: Parameters<EccRepository["salvarItemOrcamento"]>[0]) { return this.repository.salvarItemOrcamento(eccItemOrcamentoSchema.parse(dados)); }
   atualizarDespesa(id: string, dados: EccDespesaFormData) { return this.repository.atualizarDespesa(id, eccDespesaSchema.parse(dados)); }
   criarRefeicao(dados: EccRefeicaoFormData) { return this.repository.criarRefeicao(eccRefeicaoSchema.parse(dados)); }
   atualizarRefeicao(id: string, dados: EccRefeicaoFormData) { return this.repository.atualizarRefeicao(id, eccRefeicaoSchema.parse(dados)); }

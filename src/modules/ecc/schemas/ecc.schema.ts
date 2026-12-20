@@ -208,10 +208,24 @@ export const eccDespesaSchema = z.object({
   encontroId: z.string().uuid("Selecione uma edição do ECC."),
   descricao: z.string().trim().min(3, "Informe a despesa."),
   fornecedor: z.string().trim().max(160).default(""),
-  valor: z.coerce.number().positive("Informe um valor maior que zero."),
+  valor: z.coerce.number().positive("Informe um valor maior que zero.").max(9_999_999_999.99),
   data: z.string().date("Informe a data da despesa."),
-  status: z.enum(["PENDENTE", "PAGA", "CANCELADA"]).default("PENDENTE"),
+  status: z.enum(["PENDENTE", "APROVADA", "PAGA", "CANCELADA"]).default("PENDENTE"),
   observacoes: textoOpcional,
+  orcamentoId: z.string().uuid().or(z.literal("")).optional(),
+});
+
+const chaveAreaEcc = z.string().regex(/^[a-z0-9][a-z0-9-]{1,79}$/, "Informe uma área válida.");
+
+export const eccAreaEdicaoSchema = z.object({
+  encontroId: z.string().uuid(), chave: chaveAreaEcc, nome: z.string().trim().min(2).max(120),
+  momento: z.enum(["pre", "durante", "pos"]), casalId: z.string().uuid().or(z.literal("")),
+  voluntarioId: z.string().trim().max(120), prazo: z.string().date().or(z.literal("")), ativa: z.boolean(),
+}).refine((dados) => !dados.casalId || !dados.voluntarioId, { message: "Selecione um casal ou um voluntário responsável." });
+
+export const eccItemOrcamentoSchema = z.object({
+  id: z.string().uuid().optional(), encontroId: z.string().uuid(), areaChave: chaveAreaEcc,
+  categoria: z.string().trim().min(2).max(120), valorAprovado: z.number().min(0).max(9_999_999_999.99),
 });
 
 export const eccRefeicaoSchema = z.object({

@@ -10,7 +10,7 @@ export type EccComunicacaoStatus = "RASCUNHO" | "PROGRAMADA" | "ENVIADA" | "CANC
 export type EccDocumentoStatus = "PENDENTE" | "DISPONIVEL" | "ARQUIVADO";
 export type EccCredenciamentoStatus = "AGUARDANDO" | "CREDENCIADO" | "AUSENTE" | "CANCELADO";
 export type EccArrecadacaoStatus = "PENDENTE" | "PARCIAL" | "RECEBIDO" | "CANCELADO";
-export type EccDespesaStatus = "PENDENTE" | "PAGA" | "CANCELADA";
+export type EccDespesaStatus = "PENDENTE" | "APROVADA" | "PAGA" | "CANCELADA";
 export type EccRefeicaoTipo = "CAFE_MANHA" | "ALMOCO" | "CAFE_TARDE" | "JANTAR" | "CEIA" | "OUTRO";
 export type EccRefeicaoPublico = "TODOS" | "PARTICIPANTES" | "EQUIPE";
 export type EccRefeicaoStatus = "PLANEJADA" | "CONFIRMADA" | "SERVIDA" | "CANCELADA";
@@ -116,6 +116,16 @@ export type EccNecessidade = {
 export type EccDespesa = {
   id: string; encontroId: string; descricao: string; fornecedor: string; valor: number; data: string;
   status: EccDespesaStatus; observacoes: string; criadoEm: string;
+  orcamentoId?: string; aprovadoEm?: string;
+};
+
+export type EccAreaEdicao = {
+  encontroId: string; chave: string; nome: string; momento: "pre" | "durante" | "pos";
+  casalId: string; voluntarioId: string; responsavelNome?: string; prazo: string; ativa: boolean;
+};
+
+export type EccItemOrcamento = {
+  id: string; encontroId: string; areaChave: string; categoria: string; valorAprovado: number;
 };
 
 export type EccRefeicao = {
@@ -139,4 +149,8 @@ export type EccPainel = {
   paroquia: { nome: string; latitude: number | null; longitude: number | null };
   podeGerenciarVisitas: boolean;
   podeGerenciarPosEncontro: boolean;
+  podeGerenciarPlanejamento?: boolean;
+  planejamentoDisponivel?: boolean;
+  areasEdicao?: EccAreaEdicao[];
+  itensOrcamento?: EccItemOrcamento[];
 };

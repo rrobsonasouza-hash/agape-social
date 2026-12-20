@@ -11,13 +11,16 @@ import {
   eccPresencaDiaSchema,
   eccArrecadacaoSchema,
   eccDespesaSchema,
+  eccAreaEdicaoSchema,
   eccRefeicaoSchema,
   eccPosEncontroSchema,
   eccAvaliacaoPublicaSchema,
 } from "../../src/modules/ecc/schemas/ecc.schema.ts";
 import { assinarConfirmacao, assinarEncontro, validarConfirmacao, validarEncontroAssinado } from "../../src/modules/ecc/server/checkin-token.ts";
 import { identificarMomentoEdicao, selecionarEdicaoInicial } from "../../src/modules/ecc/lib/momento-edicao.ts";
-import type { EccEncontro } from "../../src/modules/ecc/types/ecc.types.ts";
+import { diaOperacionalEcc, resumoOperacionalEcc } from "../../src/modules/ecc/lib/operacao-encontro.ts";
+import { areasDaEdicao, calcularOrcamentoEcc, resumoAreaEcc } from "../../src/modules/ecc/lib/planejamento.ts";
+import type { EccDespesa, EccEncontro, EccPainel, EccProgramacao } from "../../src/modules/ecc/types/ecc.types.ts";
 
 const edicaoMomento: EccEncontro = {
   id: "edicao", numero: 18, nome: "ECC", tema: "", lema: "", dataInicio: "2026-10-09",
@@ -46,6 +49,98 @@ describe("Central da edição do ECC", () => {
     assert.equal(selecionarEdicaoInicial(encontros, "2026-10-12")?.id, "proxima");
     assert.equal(selecionarEdicaoInicial(encontros, "2026-11-10")?.id, "posterior");
     assert.deepEqual(encontros.map((item) => item.id), ["posterior", "edicao", "proxima", "anterior"]);
+  });
+});
+
+describe("Modo Encontro do ECC", () => {
+  function operacaoBase(): EccPainel {
+    return {
+      encontros: [edicaoMomento], casais: [], participacoes: [], equipe: [], equipePresencas: [],
+      programacao: [], tarefas: [], visitas: [], comunicacoes: [], documentos: [], credenciamentos: [],
+      presencasDiarias: [], arrecadacoes: [], necessidades: [], despesas: [], refeicoes: [], posEncontro: [], voluntarios: [], casaisDoadores: [],
+      paroquia: { nome: "Paróquia", latitude: null, longitude: null }, podeGerenciarVisitas: false, podeGerenciarPosEncontro: false,
+    };
+  }
+
+  function atividade(id: string, inicio: string, fim: string, extra: Partial<EccProgramacao> = {}): EccProgramacao {
+    return {
+      id, encontroId: edicaoMomento.id, titulo: id, descricao: "", data: "2026-10-10", horaInicio: inicio,
+      horaFim: fim, ambiente: "", equipe: "", responsavelVoluntarioId: "", responsavelNome: "", status: "CONFIRMADA", observacoes: "", ...extra,
+    };
+  }
+
+  it("abre no dia atual ou na data válida mais próxima da edição", () => {
+    assert.equal(diaOperacionalEcc(edicaoMomento, "2026-10-08"), "2026-10-09");
+    assert.equal(diaOperacionalEcc(edicaoMomento, "2026-10-10"), "2026-10-10");
+    assert.equal(diaOperacionalEcc(edicaoMomento, "2026-10-12"), "2026-10-11");
+  });
+
+  it("destaca somente atividades válidas da edição e do dia, respeitando o fim e horários coincidentes", () => {
+    const dados = operacaoBase();
+    dados.programacao = [
+      atividade("posterior", "12:00:00", "13:00:00"), atividade("sobreposta", "09:30", "10:30"),
+      atividade("fim", "09:00", "10:00"), atividade("agora", "10:00:00", "11:00:00"),
+      atividade("cancelada", "10:15", "11:00", { status: "CANCELADA" }),
+      atividade("concluida", "10:30", "11:00", { status: "CONCLUIDA" }),
+      atividade("proxima", "11:00", "12:00"), atividade("outra-edicao", "10:00", "12:00", { encontroId: "outra" }),
+      atividade("outro-dia", "10:00", "12:00", { data: "2026-10-11" }),
+    ];
+    const resumo = resumoOperacionalEcc(dados, edicaoMomento, "2026-10-10", new Date(2026, 9, 10, 10));
+    assert.deepEqual(resumo.emAndamento.map((item) => item.id), ["sobreposta", "agora"]);
+    assert.equal(resumo.proxima?.id, "proxima");
+    assert.equal(resumo.atividades.length, 7);
+    const historico = resumoOperacionalEcc(dados, edicaoMomento, "2026-10-10", new Date(2026, 9, 12, 10));
+    assert.equal(historico.aoVivo, false);
+    assert.deepEqual(historico.emAndamento, []);
+    assert.equal(historico.proxima, undefined);
+  });
+
+  it("conta presenças distintas do dia sem misturar dias ou edições", () => {
+    const dados = operacaoBase();
+    const registro = { id: "p", encontroId: edicaoMomento.id, casalId: "casal", data: "2026-10-10", presente: true, registradoEm: "" };
+    dados.presencasDiarias = [registro, { ...registro, id: "duplicado" }, { ...registro, casalId: "outro-dia", data: "2026-10-11" }, { ...registro, casalId: "outra-edicao", encontroId: "outra" }, { ...registro, casalId: "ausente", presente: false }];
+    const resumo = resumoOperacionalEcc(dados, edicaoMomento, "2026-10-10", new Date(2026, 9, 10, 10));
+    assert.equal(resumo.presencas, 1);
+    assert.equal(resumo.credenciados, 0);
+  });
+});
+
+describe("Áreas e orçamento do ECC", () => {
+  it("mostra áreas esperadas sem equipe e agrupa os nomes legados na mesma área", () => {
+    const encontroId = edicaoMomento.id;
+    const equipe = [{ id: "escala", encontroId, voluntarioId: "v1", voluntarioNome: "Voluntário teste", equipe: "Equipe de Sala / Apresentadores", funcao: "Apresentação", coordenador: true, status: "CONFIRMADO" as const, dataEscala: "", horaInicio: "", horaFim: "", observacoes: "" }];
+    const dados = { equipe, tarefas: [], programacao: [], casais: [], voluntarios: [] };
+    const areas = areasDaEdicao(dados, encontroId);
+    const sala = areas.find((item) => item.chave === "sala");
+    const compras = areas.find((item) => item.chave === "compras");
+    assert.ok(sala && compras);
+    assert.equal(areas.filter((item) => item.nome.includes("Apresentadores")).length, 0);
+    assert.equal(resumoAreaEcc(sala, dados, "2026-10-10").responsavel, "Voluntário teste");
+    assert.equal(resumoAreaEcc(compras, dados, "2026-10-10").responsavel, "");
+  });
+
+  it("aceita uma coordenação individual ou um casal, com vínculo exclusivo", () => {
+    const area = { encontroId: "11111111-1111-4111-8111-111111111111", chave: "sala", nome: "Sala", momento: "durante", casalId: "22222222-2222-4222-8222-222222222222", voluntarioId: "", prazo: "", ativa: true };
+    assert.equal(eccAreaEdicaoSchema.safeParse(area).success, true);
+    assert.equal(eccAreaEdicaoSchema.safeParse({ ...area, voluntarioId: "voluntario-1" }).success, false);
+    assert.equal(eccAreaEdicaoSchema.safeParse({ ...area, casalId: "", voluntarioId: "voluntario-1" }).success, true);
+  });
+
+  it("reserva só as aprovadas, não duplica as pagas e sinaliza gastos sem categoria", () => {
+    const item = { id: "verba", encontroId: edicaoMomento.id, areaChave: "cozinha", categoria: "Alimentação", valorAprovado: 1000 };
+    const despesa = (id: string, status: EccDespesa["status"], valor: number, orcamentoId = item.id): EccDespesa => ({
+      id, encontroId: item.encontroId, descricao: id, fornecedor: "", valor, data: "2026-10-10", status, observacoes: "", criadoEm: "", orcamentoId,
+    });
+    const despesas = [despesa("paga", "PAGA", 600), despesa("reserva", "APROVADA", 250), despesa("solicitada", "PENDENTE", 200), despesa("cancelada", "CANCELADA", 999), despesa("legada", "PAGA", 17.25, "")];
+    const resumo = calcularOrcamentoEcc([item], despesas);
+    assert.equal(resumo.saldoOrcamentario, 15_000);
+    assert.equal(resumo.linhas[0].solicitado - resumo.saldoOrcamentario, 5_000);
+    assert.equal(resumo.pagoSemVinculo, 1725);
+    despesas[1] = { ...despesas[1], status: "PAGA" };
+    const quitado = calcularOrcamentoEcc([item], despesas);
+    assert.equal(quitado.comprometido, 0);
+    assert.equal(quitado.pago, 85_000);
+    assert.equal(quitado.saldoOrcamentario, 15_000);
   });
 });
 
