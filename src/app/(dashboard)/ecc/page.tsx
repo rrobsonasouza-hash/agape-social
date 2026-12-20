@@ -24,6 +24,7 @@ import { calcularDistanciaKm } from "@/lib/geo/distance";
 import { maskTelefone } from "@/lib/formatters/masks";
 import { EnderecoService } from "@/modules/enderecos/services/endereco.service";
 import { useEcc } from "@/modules/ecc/hooks/useEcc";
+import { selecionarEdicaoInicial } from "@/modules/ecc/lib/momento-edicao";
 import type {
   EccCasalFormData, EccEncontroFormData, EccEquipeFormData, EccProgramacaoFormData,
   EccTarefaFormData, EccVinculoCasalFormData, EccNovoVoluntarioFormData,
@@ -98,7 +99,7 @@ export default function EccPage() {
   const [dados, setDados] = useState(vazio);
   const [carregando, setCarregando] = useState(true);
   const [salvando, setSalvando] = useState("");
-  const [aba, setAba] = useState<AbaEcc>("secretaria");
+  const [aba, setAba] = useState<AbaEcc>("gestao");
   const [formulario, setFormulario] = useState<"encontro" | "casal" | "equipe" | "programacao" | "tarefa" | "voluntario" | null>(null);
   const [encontroId, setEncontroId] = useState("");
   const [encontro, setEncontro] = useState(encontroInicial);
@@ -122,7 +123,7 @@ export default function EccPage() {
     try {
       const resposta = await listar();
       setDados(resposta);
-      setEncontroId((atual) => atual || resposta.encontros.find((item) => !["REALIZADO", "ENCERRADO"].includes(item.status))?.id || resposta.encontros[0]?.id || "");
+      setEncontroId((atual) => resposta.encontros.some((item) => item.id === atual) ? atual : selecionarEdicaoInicial(resposta.encontros)?.id ?? "");
     } catch (error) { toast.error(error instanceof Error ? error.message : "Não foi possível carregar o ECC."); }
     finally { setCarregando(false); }
   }, [listar]);

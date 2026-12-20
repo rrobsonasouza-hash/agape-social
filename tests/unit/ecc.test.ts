@@ -16,6 +16,38 @@ import {
   eccAvaliacaoPublicaSchema,
 } from "../../src/modules/ecc/schemas/ecc.schema.ts";
 import { assinarConfirmacao, assinarEncontro, validarConfirmacao, validarEncontroAssinado } from "../../src/modules/ecc/server/checkin-token.ts";
+import { identificarMomentoEdicao, selecionarEdicaoInicial } from "../../src/modules/ecc/lib/momento-edicao.ts";
+import type { EccEncontro } from "../../src/modules/ecc/types/ecc.types.ts";
+
+const edicaoMomento: EccEncontro = {
+  id: "edicao", numero: 18, nome: "ECC", tema: "", lema: "", dataInicio: "2026-10-09",
+  dataFim: "2026-10-11", prazoInscricao: "", local: "", capacidadeCasais: 0, status: "PREPARACAO", observacoes: "",
+};
+
+describe("Central da edição do ECC", () => {
+  it("inclui o primeiro e o último dia no Durante e abre o Pós no dia seguinte", () => {
+    assert.equal(identificarMomentoEdicao(edicaoMomento, "2026-10-08"), "pre");
+    assert.equal(identificarMomentoEdicao(edicaoMomento, "2026-10-09"), "durante");
+    assert.equal(identificarMomentoEdicao(edicaoMomento, "2026-10-11"), "durante");
+    assert.equal(identificarMomentoEdicao(edicaoMomento, "2026-10-12"), "pos");
+  });
+
+  it("mostra o Pós para edições realizadas ou encerradas na data do encontro", () => {
+    assert.equal(identificarMomentoEdicao({ ...edicaoMomento, status: "REALIZADO" }, "2026-10-11"), "pos");
+    assert.equal(identificarMomentoEdicao({ ...edicaoMomento, status: "ENCERRADO" }, "2026-10-11"), "pos");
+  });
+
+  it("prioriza a edição em andamento, depois a próxima e por fim a mais recente", () => {
+    const anterior = { ...edicaoMomento, id: "anterior", dataInicio: "2026-10-01", dataFim: "2026-10-01" };
+    const proxima = { ...edicaoMomento, id: "proxima", dataInicio: "2026-10-23", dataFim: "2026-10-25" };
+    const posterior = { ...edicaoMomento, id: "posterior", dataInicio: "2026-11-06", dataFim: "2026-11-08" };
+    const encontros = [posterior, edicaoMomento, proxima, anterior];
+    assert.equal(selecionarEdicaoInicial(encontros, "2026-10-10")?.id, "edicao");
+    assert.equal(selecionarEdicaoInicial(encontros, "2026-10-12")?.id, "proxima");
+    assert.equal(selecionarEdicaoInicial(encontros, "2026-11-10")?.id, "posterior");
+    assert.deepEqual(encontros.map((item) => item.id), ["posterior", "edicao", "proxima", "anterior"]);
+  });
+});
 
 describe("ECC", () => {
   it("assina o QR e limita a confirmacao ao casal e contato corretos", () => {

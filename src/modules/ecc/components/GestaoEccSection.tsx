@@ -1,12 +1,11 @@
 "use client";
 
-import { useMemo, useState, type FormEvent } from "react";
+import { useMemo, useRef, useState, type FormEvent } from "react";
 import { BarChart3, CheckCircle2, ClipboardCopy, ExternalLink, FileDown, FileText, HeartHandshake, Mail, MessageCircle, Plus, Printer, Star, Trash2, UploadCloud, UserPlus, Users } from "lucide-react";
 import toast from "react-hot-toast";
 import { useEcc } from "../hooks/useEcc";
 import { EncerramentoEccSection } from "./EncerramentoEccSection";
-import { ProntidaoEccSection } from "./ProntidaoEccSection";
-import type { AbaPendenciaEcc } from "../lib/prontidao";
+import { CentralEdicaoEccSection, type DestinoCentralEcc } from "./CentralEdicaoEccSection";
 import type { EccComunicacaoFormData, EccDocumentoFormData } from "../schemas/ecc.schema";
 import type { EccPainel, EccComunicacaoStatus, EccDocumentoStatus } from "../types/ecc.types";
 
@@ -14,7 +13,7 @@ type Props = {
   encontroId: string;
   dados: EccPainel;
   onSaved: () => Promise<void>;
-  onNavigate: (aba: AbaPendenciaEcc) => void;
+  onNavigate: (aba: DestinoCentralEcc) => void;
 };
 
 const campo = "w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100";
@@ -39,6 +38,7 @@ export function GestaoEccSection({ encontroId, dados, onSaved, onNavigate }: Pro
   const [comunicacao, setComunicacao] = useState<EccComunicacaoFormData>({ encontroId, titulo: "", mensagem: "", canal: "WHATSAPP", publico: "TODOS", status: "RASCUNHO", programadaPara: "" });
   const [documento, setDocumento] = useState<EccDocumentoFormData>({ encontroId, titulo: "", categoria: "OUTRO", url: "", observacoes: "", status: "PENDENTE" });
   const [arquivoDocumento, setArquivoDocumento] = useState<File | null>(null);
+  const encerramentoRef = useRef<HTMLDivElement>(null);
 
   const edicao = dados.encontros.find((item) => item.id === encontroId);
   const participacoes = useMemo(() => dados.participacoes.filter((item) => item.encontroId === encontroId), [dados.participacoes, encontroId]);
@@ -100,7 +100,13 @@ export function GestaoEccSection({ encontroId, dados, onSaved, onNavigate }: Pro
   }
 
   return <section className="space-y-5">
-    <ProntidaoEccSection encontroId={encontroId} dados={dados} onNavigate={onNavigate} />
+    {edicao && (
+      <CentralEdicaoEccSection key={edicao.id} edicao={edicao} dados={dados} onNavigate={onNavigate}
+        onFinanceiro={() => {
+          encerramentoRef.current?.focus({ preventScroll: true });
+          encerramentoRef.current?.scrollIntoView({ block: "start" });
+        }} />
+    )}
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       <article className="rounded-2xl border bg-white p-5 shadow-sm"><Users className="text-blue-600" /><p className="mt-3 text-xs font-black uppercase text-slate-500">Confirmações</p><strong className="text-3xl">{confirmados}/{participacoes.length}</strong><p className="text-sm text-slate-500">casais confirmados</p></article>
       <article className="rounded-2xl border bg-white p-5 shadow-sm"><CheckCircle2 className="text-emerald-600" /><p className="mt-3 text-xs font-black uppercase text-slate-500">Plano de ação</p><strong className="text-3xl">{progressoTarefas}%</strong><p className="text-sm text-slate-500">{tarefasConcluidas} de {tarefas.length} tarefas</p></article>
@@ -114,7 +120,9 @@ export function GestaoEccSection({ encontroId, dados, onSaved, onNavigate }: Pro
       {posEncontro.some((item) => item.avaliacao !== null && item.avaliacao <= 2) && <p className="mt-5 rounded-xl bg-amber-50 p-3 text-sm text-amber-900"><strong>Atenção da coordenação:</strong> existem avaliações de 1 ou 2 estrelas. Consulte a exportação e os testemunhos para entender os pontos de melhoria.</p>}
     </article>}
 
-    <EncerramentoEccSection encontroId={encontroId} dados={dados} onSaved={onSaved} />
+    <div ref={encerramentoRef} tabIndex={-1} aria-label="Encerramento financeiro" className="scroll-mt-8 rounded-2xl focus-visible:outline-2 focus-visible:outline-blue-600">
+      <EncerramentoEccSection encontroId={encontroId} dados={dados} onSaved={onSaved} />
+    </div>
 
     <div className="grid gap-5 xl:grid-cols-2">
       <article className="rounded-2xl border bg-white p-5 shadow-sm"><div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="flex items-center gap-2 text-xl font-black"><Mail size={20} />Central de comunicação</h2><p className="text-sm text-slate-500">Prepare mensagens e mantenha o histórico por público e canal.</p></div><button onClick={() => setFormulario(formulario === "comunicacao" ? null : "comunicacao")} className="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-black text-white"><Plus size={16} className="mr-1 inline" />Nova mensagem</button></div>
