@@ -1,7 +1,10 @@
 "use client";
 
 import { useMemo, useState, type FormEvent } from "react";
-import { BarChart3, CircleDollarSign, ClipboardList, Download, PackageCheck, Pencil, Plus, Search, ShoppingCart, Target, TriangleAlert, type LucideIcon } from "lucide-react";
+import { BarChart3, CircleDollarSign, ClipboardList, Download, FileSpreadsheet, FileText, PackageCheck, Pencil, Plus, Search, ShoppingCart, Target, TriangleAlert, type LucideIcon } from "lucide-react";
+import toast from "react-hot-toast";
+import type { RelatorioDoacoesEcc } from "../lib/exportar-doacoes";
+import { baixarArquivoEcc } from "../lib/baixar-arquivo";
 import { useEcc } from "../hooks/useEcc";
 import type { EccArrecadacaoFormData, EccNecessidadeFormData } from "../schemas/ecc.schema";
 import type { EccArrecadacao, EccCasalDoador, EccNecessidade } from "../types/ecc.types";
@@ -27,7 +30,7 @@ const itensPorCategoria: Record<EccArrecadacao["categoria"], string[]> = {
   OUTRO: ["Descartáveis", "Material de limpeza", "Gás", "Gelo", "Guardanapos", "Papel toalha", "Produtos de higiene", "Material de secretaria"],
 };
 
-export function ArrecadacaoEccSection({ encontroId, arrecadacoes, necessidades, casaisDoadores, onSaved }: { encontroId: string; arrecadacoes: EccArrecadacao[]; necessidades: EccNecessidade[]; casaisDoadores: EccCasalDoador[]; onSaved: () => Promise<void> }) {
+export function ArrecadacaoEccSection({ encontroId, edicao, unidade, arrecadacoes, necessidades, casaisDoadores, onSaved }: { encontroId: string; edicao: string; unidade: string; arrecadacoes: EccArrecadacao[]; necessidades: EccNecessidade[]; casaisDoadores: EccCasalDoador[]; onSaved: () => Promise<void> }) {
   const { criarArrecadacao, atualizarArrecadacao, criarNecessidade, atualizarNecessidade } = useEcc();
   const [formulario, setFormulario] = useState<EccArrecadacaoFormData>(() => formularioInicial(encontroId));
   const [editando, setEditando] = useState<string>("");
@@ -41,6 +44,7 @@ export function ArrecadacaoEccSection({ encontroId, arrecadacoes, necessidades, 
   const [necessidadeAberta, setNecessidadeAberta] = useState(false);
   const [necessidadeEditando, setNecessidadeEditando] = useState("");
   const [salvandoNecessidade, setSalvandoNecessidade] = useState(false);
+  const [exportando, setExportando] = useState<"pdf" | "xlsx" | null>(null);
 
   const resumo = useMemo(() => ({
     materiais: arrecadacoes.filter((item) => item.categoria !== "VALOR" && item.status !== "CANCELADO").length,
@@ -96,9 +100,33 @@ export function ArrecadacaoEccSection({ encontroId, arrecadacoes, necessidades, 
     const escapar = (valor: unknown) => `"${String(valor ?? "").replaceAll('"', '""')}"`;
     const linhas = [["Categoria", "Item", "Casal doador", "Telefone", "Prometido", "Recebido", "Unidade", "Situação"], ...registrosFiltrados.map((item) => [nomesCategoria[item.categoria], item.item, item.responsavel, item.telefone, item.categoria === "VALOR" ? item.valorPrometido : item.quantidadePrometida, item.categoria === "VALOR" ? item.valorRecebido : item.quantidadeRecebida, item.categoria === "VALOR" ? "R$" : item.unidade, nomesStatus[item.status]])];
     const arquivo = new Blob(["\uFEFF", linhas.map((linha) => linha.map(escapar).join(";")).join("\r\n")], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(arquivo);
-    const link = document.createElement("a");
-    link.href = url; link.download = "doacoes-ecc.csv"; link.click(); URL.revokeObjectURL(url);
+    baixarArquivoEcc(arquivo, "doacoes-ecc.csv");
+  }
+
+  async function exportarLista(formato: "pdf" | "xlsx") {
+    setExportando(formato);
+    try {
+      const { exportarDoacoesEcc } = await import("../lib/exportar-doacoes");
+      const relatorio: RelatorioDoacoesEcc = {
+        edicao,
+        unidade,
+        planejamento: planejamento.map((item) => [
+          nomesCategoria[item.categoria], item.item, item.categoria === "VALOR" ? "R$" : item.unidade,
+          item.necessario, item.prometido, item.recebido, item.faltaReceber,
+        ]),
+        doacoes: registrosFiltrados.map((item) => [
+          nomesCategoria[item.categoria], item.item, item.responsavel, item.categoria === "VALOR" ? "R$" : item.unidade,
+          item.categoria === "VALOR" ? item.valorPrometido : item.quantidadePrometida,
+          item.categoria === "VALOR" ? item.valorRecebido : item.quantidadeRecebida,
+          nomesStatus[item.status],
+        ]),
+      };
+      await exportarDoacoesEcc(relatorio, formato);
+    } catch {
+      toast.error("Não foi possível exportar a lista de doações. Tente novamente.");
+    } finally {
+      setExportando(null);
+    }
   }
 
   function novo() {
@@ -202,13 +230,19 @@ export function ArrecadacaoEccSection({ encontroId, arrecadacoes, necessidades, 
     </form>}
 
     <div className="rounded-2xl border bg-white p-4 shadow-sm">
-      <div className="grid gap-3 md:grid-cols-[1fr_190px_190px_auto]">
+      <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_190px_190px]">
         <label className="relative"><Search className="absolute left-3 top-3 text-slate-400" size={18} /><input className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-3 text-sm" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar por item ou casal" /></label>
         <select className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold" value={filtroCategoria} onChange={(e) => setFiltroCategoria(e.target.value)}><option value="TODAS">Todas as categorias</option>{Object.entries(nomesCategoria).map(([valor, nome]) => <option key={valor} value={valor}>{nome}</option>)}</select>
         <select className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold" value={filtroStatus} onChange={(e) => setFiltroStatus(e.target.value)}><option value="TODOS">Todas as situações</option>{Object.entries(nomesStatus).map(([valor, nome]) => <option key={valor} value={valor}>{nome}</option>)}</select>
-        <button type="button" onClick={exportarRelatorio} className="flex items-center justify-center gap-2 rounded-xl border border-blue-200 px-4 py-2.5 text-sm font-black text-blue-700"><Download size={17} /> Exportar</button>
       </div>
-      <p className="mt-3 text-xs text-slate-500">{registrosFiltrados.length} registro(s) exibido(s)</p>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+        <p className="text-xs text-slate-500">{registrosFiltrados.length} registro(s) exibido(s)</p>
+        <div role="group" aria-label="Exportar lista de doações" className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => void exportarLista("pdf")} disabled={exportando !== null || (!planejamento.length && !registrosFiltrados.length)} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-blue-200 px-3 text-sm font-bold text-blue-700 disabled:opacity-50"><FileText size={17} aria-hidden="true" />{exportando === "pdf" ? "Gerando PDF…" : "PDF"}</button>
+          <button type="button" onClick={() => void exportarLista("xlsx")} disabled={exportando !== null || (!planejamento.length && !registrosFiltrados.length)} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-blue-200 px-3 text-sm font-bold text-blue-700 disabled:opacity-50"><FileSpreadsheet size={17} aria-hidden="true" />{exportando === "xlsx" ? "Gerando Excel…" : "Excel"}</button>
+          <button type="button" onClick={exportarRelatorio} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-blue-200 px-3 text-sm font-bold text-blue-700"><Download size={17} aria-hidden="true" />CSV</button>
+        </div>
+      </div>
     </div>
 
     <div className="grid gap-3 md:grid-cols-2">
